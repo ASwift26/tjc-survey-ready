@@ -244,20 +244,44 @@ function cardsDone(){
 }
 
 /* ---------- Surveyor Says ---------- */
-let sv={q:null,revealed:false,asked:0,nailed:0,streak:0,last:null};
+let sv={deck:[],pos:0,q:null,revealed:false,asked:0,nailed:0,streak:0,miss:[]};
 const OPENERS=["Excuse me, quick question —","Hi there! Can you tell me…","While I have you —","I'm curious…","Walk me through this:"];
-function startSurveyor(){ sv={q:null,revealed:false,asked:0,nailed:0,streak:0,last:null}; nextSv(); state.view="surveyor"; render(); }
+// One round = every question in the category once, shuffled, then a summary screen.
+function startSurveyor(list){
+  sv={deck:shuffle((list||qsFor(state.cat)).slice()),pos:0,q:null,revealed:false,asked:0,nailed:0,streak:0,miss:[]};
+  nextSv(); state.view="surveyor"; render();
+}
 function nextSv(){
-  const l=qsFor(state.cat);
-  // favor ones not yet mastered
-  const pool=l.filter(q=>!known[q.key]&&q!==sv.last); const src=pool.length?pool:l.filter(q=>q!==sv.last);
-  sv.q = (src.length?src:l)[Math.floor(Math.random()*(src.length?src:l).length)];
+  sv.q = sv.deck[sv.pos] || null;
   sv.opener=pick(OPENERS); sv.revealed=false;
 }
+function surveyorDone(){
+  const n=sv.deck.length, g=sv.nailed, pct=n?Math.round(g/n*100):0;
+  const [emoji,title,line] = pct===100?["🏆","Surveyor's impressed!","You nailed every single question."]:
+    pct>=75?["🌟","Great conversation!","You're nearly Always Ready on this one."]:
+    pct>=40?["💪","Solid progress!","Each round makes your answers more confident."]:
+    ["🌱","Good start!","This is how learning works. Run the tricky ones again."];
+  const C=2*Math.PI*62;
+  app.innerHTML = `
+   <header class="top">${backBtn}<h2>Surveyor Says</h2></header>
+   <div class="done">
+     <svg class="ring" viewBox="0 0 150 150"><circle cx="75" cy="75" r="62" fill="none" stroke="var(--line)" stroke-width="12"/>
+      <circle cx="75" cy="75" r="62" fill="none" stroke="var(--good)" stroke-width="12" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-(n?g/n:0))}" transform="rotate(-90 75 75)"/>
+      <text x="75" y="84" text-anchor="middle" font-size="30" font-weight="700" fill="var(--ink)">${g}/${n}</text></svg>
+     <div class="big">${emoji}</div><h2>${title}</h2><p>${line}</p>
+     <div class="actions">
+      ${sv.miss.length?`<button class="btn primary wide" data-act="sv-again-miss">Practice the ${sv.miss.length} that need practice</button>`:""}
+      <button class="btn" data-act="sv-again">Start a new round</button>
+      <button class="btn" data-act="home">Pick a category</button>
+     </div>
+   </div>`;
+}
 function surveyor(){
+  if(sv.pos>=sv.deck.length) return surveyorDone();
   const q=sv.q;
   app.innerHTML = `
    <header class="top">${backBtn}<h2>Surveyor Says</h2></header>
+   <div class="progress-top"><span>${sv.pos+1} / ${sv.deck.length}</span><div class="bar"><i style="width:${sv.pos/sv.deck.length*100}%"></i></div></div>
    <div class="stats">
      <div class="stat"><b>${sv.asked}</b><span>Asked</span></div>
      <div class="stat"><b>${sv.nailed}</b><span>Nailed it</span></div>
@@ -299,8 +323,10 @@ app.addEventListener("click", e=>{
   if(a==="again") return startCards();
   if(a==="again-learn") return startCards(round.learn);
   if(a==="reveal"){ sv.revealed=true; return surveyor(); }
-  if(a==="sv-hit"){ known[sv.q.key]=1; save(); sv.asked++; sv.nailed++; sv.streak++; toast(sv.streak>=5?`${sv.streak} in a row! Surveyor is impressed 👏`:pick(GOT_IT)); sv.last=sv.q; nextSv(); return surveyor(); }
-  if(a==="sv-miss"){ delete known[sv.q.key]; save(); sv.asked++; sv.streak=0; toast(pick(KEEP)); sv.last=sv.q; nextSv(); return surveyor(); }
+  if(a==="sv-hit"){ known[sv.q.key]=1; save(); sv.asked++; sv.nailed++; sv.streak++; toast(sv.streak>=5?`${sv.streak} in a row! Surveyor is impressed 👏`:pick(GOT_IT)); sv.pos++; nextSv(); return surveyor(); }
+  if(a==="sv-miss"){ delete known[sv.q.key]; save(); sv.asked++; sv.streak=0; sv.miss.push(sv.q); toast(pick(KEEP)); sv.pos++; nextSv(); return surveyor(); }
+  if(a==="sv-again") return startSurveyor();
+  if(a==="sv-again-miss") return startSurveyor(sv.miss);
   if(a==="reset"){
     if(!resetArmed){ resetArmed=true; b.textContent="Tap again to confirm reset"; setTimeout(()=>{resetArmed=false; if(b.isConnected) b.textContent="Reset my progress"},3000); return; }
     known={}; save(); resetArmed=false; toast("Fresh start! 🌱"); return render();
